@@ -1,9 +1,25 @@
-import os, json, base64
+import os, re, json, base64
 from flask import Flask, request, jsonify, send_from_directory
 import anthropic
 
 app = Flask(__name__, static_folder='static')
 ANTHROPIC_API_KEY = os.environ.get('ANTHROPIC_API_KEY', '')
+
+
+def response_text(msg):
+    """Join the text blocks of a Claude response. Current models can start a
+    response with a thinking block, so content[0] is not always the answer."""
+    return ' '.join(b.text for b in msg.content
+                    if getattr(b, 'type', None) == 'text' and b.text).strip()
+
+
+def parse_json_reply(text):
+    """Parse a JSON object from a reply, ignoring ```json fences or extra prose."""
+    text = re.sub(r'```(?:json)?', '', text).strip()
+    start, end = text.find('{'), text.rfind('}') + 1
+    if start < 0 or end <= start:
+        raise ValueError('No JSON object in reply')
+    return json.loads(text[start:end])
 
 @app.route('/')
 def index():
@@ -39,12 +55,18 @@ def analyze_label():
         if data.get('wset_mode'):
             if not ANTHROPIC_API_KEY:
                 return jsonify({'error': 'ANTHROPIC_API_KEY not configured'}), 400
-            client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
-            msg = client.messages.create(
-                model='claude-opus-5-5', max_tokens=800,
-                messages=[{'role': 'user', 'content': data.get('prompt', '')}]
-            )
-            return jsonify({'tasting_note': msg.content[0].text.strip()})
+            try:
+                client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+                msg = client.messages.create(
+                    model='claude-opus-5-5', max_tokens=4000,
+                    messages=[{'role': 'user', 'content': data.get('prompt', '')}]
+                )
+                note = response_text(msg)
+                if not note:
+                    return jsonify({'error': 'Empty response from Claude'}), 502
+                return jsonify({'tasting_note': note})
+            except Exception as e:
+                return jsonify({'error': str(e)}), 500
 
     if 'image' not in request.files:
         return jsonify({'error': 'No image provided'}), 400
@@ -56,30 +78,33 @@ def analyze_label():
     if not ANTHROPIC_API_KEY:
         return jsonify({'error': 'ANTHROPIC_API_KEY not configured'}), 400
 
-    client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
-    msg = client.messages.create(
-        model='claude-opus-5-5', max_tokens=600,
-        messages=[{'role': 'user', 'content': [
-            {'type': 'image', 'source': {'type': 'base64', 'media_type': mime, 'data': b64}},
-            {'type': 'text', 'text': (
-                'You are a wine expert. Carefully read this wine label.\n'
-                'Return ONLY valid JSON, no markdown, no explanation:\n'
-                '{"name":"wine name","producer":"producer or domaine",'
-                '"grape":"grape variety or blend","vintage":"year or empty",'
-                '"country":"country e.g. France",'
-                '"major_region":"top-level wine region in English e.g. Bordeaux, Burgundy, Champagne, Tuscany, Southwest France, Rioja, Rhone Valley",'
-                '"subregion":"sub-region within major region e.g. Medoc, Cote de Nuits, Pyrenees. Use empty string if unclear.",'
-                '"appellation":"the specific AOC/appellation name on the label e.g. Pauillac, Saint-Estephe, Gevrey-Chambertin, Jurancon Sec, Barolo. Usually the most prominent geographic name shown on the label.",'
-                '"style":"one of: Red, White, Sparkling, Fortified, Rose"}\n'
-                'Use empty string for any field not visible.'
-            )}
-        ]}]
-    )
-    text = msg.content[0].text.strip()
-    start, end = text.find('{'), text.rfind('}') + 1
-    if start >= 0 and end > start:
-        return jsonify(json.loads(text[start:end]))
-    return jsonify({'error': 'Could not parse label', 'raw': text}), 500
+    text = ''
+    try:
+        client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+        msg = client.messages.create(
+            model='claude-opus-5-5', max_tokens=4000,
+            messages=[{'role': 'user', 'content': [
+                {'type': 'image', 'source': {'type': 'base64', 'media_type': mime, 'data': b64}},
+                {'type': 'text', 'text': (
+                    'You are a wine expert. Carefully read this wine label.\n'
+                    'Return ONLY valid JSON, no markdown, no explanation:\n'
+                    '{"name":"wine name","producer":"producer or domaine",'
+                    '"grape":"grape variety or blend","vintage":"year or empty",'
+                    '"country":"country e.g. France",'
+                    '"major_region":"top-level wine region in English e.g. Bordeaux, Burgundy, Champagne, Tuscany, Southwest France, Rioja, Rhone Valley",'
+                    '"subregion":"sub-region within major region e.g. Medoc, Cote de Nuits, Pyrenees. Use empty string if unclear.",'
+                    '"appellation":"the specific AOC/appellation name on the label e.g. Pauillac, Saint-Estephe, Gevrey-Chambertin, Jurancon Sec, Barolo. Usually the most prominent geographic name shown on the label.",'
+                    '"style":"one of: Red, White, Sparkling, Fortified, Rose"}\n'
+                    'Use empty string for any field not visible.'
+                )}
+            ]}]
+        )
+        text = response_text(msg)
+        return jsonify(parse_json_reply(text))
+    except ValueError:  # includes json.JSONDecodeError
+        return jsonify({'error': 'Could not parse label', 'raw': text}), 500
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/api/pronounce', methods=['POST'])
@@ -107,14 +132,11 @@ def pronounce():
     try:
         msg = client.messages.create(
             model='claude-sonnet-5-5',
-            max_tokens=400,
+            max_tokens=2000,
             messages=[{'role': 'user', 'content': prompt}]
         )
-        text = msg.content[0].text.strip()
-        start, end = text.find('{'), text.rfind('}') + 1
-        if start >= 0 and end > start:
-            import json
-            return jsonify({'result': json.loads(text[start:end])})
+        return jsonify({'result': parse_json_reply(response_text(msg))})
+    except ValueError:
         return jsonify({'error': 'Could not parse response'}), 500
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -133,22 +155,21 @@ def price_check():
               f"Reply: PRICE_RANGE: $XX - $XX USD | TYPICAL_PRICE: $XX USD. Brief only.")
     try:
         msg = client.messages.create(
-            model='claude-sonnet-5-5', max_tokens=400,
+            model='claude-sonnet-5-5', max_tokens=2000,
             tools=[{"type": "web_search_20250305", "name": "web_search"}],
             messages=[{'role': 'user', 'content': prompt}]
         )
-        parts = [b.text for b in msg.content if hasattr(b, 'text') and b.text]
-        result = ' '.join(parts).strip()
+        result = response_text(msg)
         if result:
             return jsonify({'result': result})
         raise Exception("Empty")
     except Exception:
         try:
             msg = client.messages.create(
-                model='claude-sonnet-5-5', max_tokens=300,
+                model='claude-sonnet-5-5', max_tokens=2000,
                 messages=[{'role': 'user', 'content': prompt + " Best estimate from training."}]
             )
-            return jsonify({'result': msg.content[0].text.strip() + ' (estimated)'})
+            return jsonify({'result': response_text(msg) + ' (estimated)'})
         except Exception as e:
             return jsonify({'error': str(e)}), 500
 
