@@ -24,8 +24,8 @@ No test suite or linter is configured.
 ## Architecture
 
 **Backend (`app.py`)** — Flask app with API endpoints:
-- `POST /api/analyze` — Wine label image analysis via Claude vision (claude-opus-4-5)
-- `POST /api/pronounce` — Phonetic pronunciation guide (claude-sonnet-4-5)
+- `POST /api/analyze` — Wine label image analysis via Claude vision (claude-opus-5-5)
+- `POST /api/pronounce` — Phonetic pronunciation guide (claude-sonnet-5-5)
 - `POST /api/price-check` — Price lookup using Claude with web search tool
 - `GET /api/health` — Health check
 
@@ -41,7 +41,7 @@ No test suite or linter is configured.
 ## Key Patterns
 
 - The frontend is entirely in one file — CSS at top, HTML in middle, JS at bottom. There are no build steps or bundling.
-- AI model selection: `claude-opus-4-5` for vision/label analysis, `claude-sonnet-4-5` for text tasks.
+- AI model selection: `claude-opus-5-5` for vision/label analysis, `claude-sonnet-5-5` for text tasks.
 - Wine region matching uses fuzzy logic to handle variations in AI-returned region names.
 - Deployed to Render.com (auto-deploys on push to `main`). The `Procfile` is legacy Heroku config but Render uses the same gunicorn command.
 

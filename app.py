@@ -41,7 +41,7 @@ def analyze_label():
                 return jsonify({'error': 'ANTHROPIC_API_KEY not configured'}), 400
             client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
             msg = client.messages.create(
-                model='claude-opus-4-5', max_tokens=800,
+                model='claude-opus-5-5', max_tokens=800,
                 messages=[{'role': 'user', 'content': data.get('prompt', '')}]
             )
             return jsonify({'tasting_note': msg.content[0].text.strip()})
@@ -58,7 +58,7 @@ def analyze_label():
 
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
     msg = client.messages.create(
-        model='claude-opus-4-5', max_tokens=600,
+        model='claude-opus-5-5', max_tokens=600,
         messages=[{'role': 'user', 'content': [
             {'type': 'image', 'source': {'type': 'base64', 'media_type': mime, 'data': b64}},
             {'type': 'text', 'text': (
@@ -106,7 +106,7 @@ def pronounce():
 
     try:
         msg = client.messages.create(
-            model='claude-sonnet-4-5',
+            model='claude-sonnet-5-5',
             max_tokens=400,
             messages=[{'role': 'user', 'content': prompt}]
         )
@@ -133,7 +133,7 @@ def price_check():
               f"Reply: PRICE_RANGE: $XX - $XX USD | TYPICAL_PRICE: $XX USD. Brief only.")
     try:
         msg = client.messages.create(
-            model='claude-sonnet-4-5', max_tokens=400,
+            model='claude-sonnet-5-5', max_tokens=400,
             tools=[{"type": "web_search_20250305", "name": "web_search"}],
             messages=[{'role': 'user', 'content': prompt}]
         )
@@ -145,7 +145,7 @@ def price_check():
     except Exception:
         try:
             msg = client.messages.create(
-                model='claude-sonnet-4-5', max_tokens=300,
+                model='claude-sonnet-5-5', max_tokens=300,
                 messages=[{'role': 'user', 'content': prompt + " Best estimate from training."}]
             )
             return jsonify({'result': msg.content[0].text.strip() + ' (estimated)'})
