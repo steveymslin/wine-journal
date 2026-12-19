@@ -125,7 +125,8 @@ def pronounce():
         '{"phonetic":"phonetic spelling using simple English sounds e.g. zhev-RAY shahm-behr-TAN",'
         '"syllables":"syllable breakdown with stress in CAPS e.g. zhev-RAY · shahm-behr-TAN",'
         '"guide":"2-3 sentences: language of origin, how to say each key word, any tricky sounds",'
-        '"tip":"one short practical tip for ordering this wine confidently in a restaurant"}'
+        '"tip":"one short practical tip for ordering this wine confidently in a restaurant",'
+        '"lang":"BCP-47 code of the language the wine name is in, e.g. fr-FR, it-IT, de-DE, es-ES"}'
         "\nKeep it practical and concise. Use simple phonetics an English speaker can read."
     )
 

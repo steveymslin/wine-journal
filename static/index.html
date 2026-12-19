@@ -119,6 +119,8 @@ input[type="date"]{color-scheme:dark;}
 .pronun-guide{font-size:.82rem;color:var(--white);line-height:1.6;margin-bottom:.6rem;}
 .pronun-tip{font-size:.75rem;color:var(--yellow);font-style:italic;margin-top:.3rem;}
 .pronun-loading{font-size:.85rem;color:var(--dim);text-align:center;padding:1.2rem 0;}
+.pronun-play{display:inline-flex;align-items:center;gap:.4rem;background:var(--card);border:1px solid var(--border);color:var(--acc);border-radius:20px;padding:.45rem .9rem;font-size:.85rem;font-weight:600;cursor:pointer;margin-bottom:.9rem;font-family:inherit;}
+.pronun-play:active{opacity:.7;}
 
 #fComment::-webkit-scrollbar { width: 4px; }
 #fComment::-webkit-scrollbar-track { background: transparent; }
@@ -353,6 +355,7 @@ input[type="date"]{color-scheme:dark;}
     </div>
     <button class="pronun-close" onclick="closePronun()">✕</button>
   </div>
+  <button type="button" class="pronun-play" id="pronunPlay" onclick="speakWineName()">▶ Play</button>
   <div id="pronunContent">
     <div class="pronun-loading">Looking up pronunciation…</div>
   </div>
@@ -4163,12 +4166,72 @@ async function checkPrice() {
 
 // ── Pronunciation ─────────────────────────────────────────────
 var pronunCache = {};
+var pronunWine = null;
+var pronunLang = '';
+
+// Spoken language for a wine, used when the pronunciation lookup gives none.
+var COUNTRY_LANG = {
+  'France': 'fr-FR', 'Italy': 'it-IT', 'Spain': 'es-ES', 'Germany': 'de-DE',
+  'Austria': 'de-AT', 'Portugal': 'pt-PT', 'Argentina': 'es-AR', 'Chile': 'es-CL',
+  'Mexico': 'es-MX', 'Uruguay': 'es-UY', 'Greece': 'el-GR', 'Hungary': 'hu-HU',
+  'Brazil': 'pt-BR', 'Japan': 'ja-JP', 'China': 'zh-CN', 'Lebanon': 'fr-FR'
+};
+
+function pronunText(w) {
+  var name = (w.name || '').trim(), prod = (w.producer || '').trim();
+  if (prod && name.toLowerCase().indexOf(prod.toLowerCase()) === -1) return prod + ', ' + name;
+  return name || prod;
+}
+
+function pickVoice(lang) {
+  if (!lang || !window.speechSynthesis) return null;
+  var voices = speechSynthesis.getVoices() || [];
+  var l = lang.toLowerCase().replace('_', '-');
+  var exact = voices.filter(function(v) { return v.lang.toLowerCase().replace('_', '-') === l; });
+  if (exact.length) return exact[0];
+  var base = l.split('-')[0];
+  var near = voices.filter(function(v) { return v.lang.toLowerCase().split(/[-_]/)[0] === base; });
+  return near.length ? near[0] : null;
+}
+
+// Called straight from the button tap, which iOS Safari needs before it will speak.
+function speakWineName() {
+  if (!pronunWine) return;
+  if (!('speechSynthesis' in window)) {
+    alertNoSpeech();
+    return;
+  }
+  speechSynthesis.cancel();
+  var u = new SpeechSynthesisUtterance(pronunText(pronunWine));
+  var lang = pronunLang || COUNTRY_LANG[pronunWine.country] || '';
+  var voice = pickVoice(lang);
+  if (voice) { u.voice = voice; u.lang = voice.lang; }
+  else if (lang) { u.lang = lang; }
+  u.rate = 0.85;
+  speechSynthesis.speak(u);
+}
+
+function alertNoSpeech() {
+  var b = document.getElementById('pronunPlay');
+  if (b) { b.textContent = 'Audio not supported here'; b.disabled = true; }
+}
+
+// Some browsers load voices late; touching the list early makes them ready for the first tap.
+if ('speechSynthesis' in window) {
+  speechSynthesis.getVoices();
+  if ('onvoiceschanged' in speechSynthesis) speechSynthesis.onvoiceschanged = function() { speechSynthesis.getVoices(); };
+}
 
 function showPronun(wineId) {
   var w = wines.find(function(x) { return x.id === wineId; });
   if (!w) return;
 
   var popup = document.getElementById('pronunPopup');
+  pronunWine = w;
+  pronunLang = '';
+  var playBtn = document.getElementById('pronunPlay');
+  playBtn.disabled = false;
+  playBtn.textContent = '▶ Play';
   document.getElementById('pronunWineName').textContent = w.name;
   var origin = [w.producer, w.appellation, w.country].filter(Boolean).join(' · ');
   document.getElementById('pronunOrigin').textContent = origin;
@@ -4207,6 +4270,7 @@ function showPronun(wineId) {
 }
 
 function renderPronun(data) {
+  if (data.lang) pronunLang = data.lang;
   var html = '';
   if (data.phonetic) {
     html += '<div class="pronun-phonetic">' + esc(data.phonetic) + '</div>';
@@ -4224,6 +4288,7 @@ function renderPronun(data) {
 }
 
 function closePronun() {
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
   document.getElementById('pronunPopup').classList.remove('open');
   document.getElementById('pronunBackdrop').classList.remove('open');
 }
